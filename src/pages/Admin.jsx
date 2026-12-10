@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { list, del, upd, users, patchUser, notify } from "../db";
-import { Tabs, Badge, Card, Stat, Bar, Empty, Title, btn, btnRed, btnGray } from "../ui";
+import { Tabs, Badge, Card, Stat, Bar, Empty, Title, PageBanner, btn, btnRed, btnGray } from "../ui";
 import EqImg from "../components/EqImg";
 
 export default function Admin() {
@@ -29,6 +29,7 @@ export default function Admin() {
 
       {tab === "Overview" && (
         <>
+          <PageBanner title="Admin Overview" sub="Marketplace health, verification backlog and booking distribution" eyebrow="Administration" />
           <div className="mb-6 grid gap-4 md:grid-cols-4">
             <Stat label="Total users" value={U.length} icon="👥" tone="blue" />
             <Stat label="Equipment listed" value={eq.length} icon="🚜" tone="green" />
@@ -53,7 +54,9 @@ export default function Admin() {
       )}
 
       {tab === "Users" && (
-        <div className="space-y-3">
+        <>
+          <PageBanner title="Users" sub="Verify equipment owners and manage platform accounts" eyebrow="Administration" />
+          <div className="space-y-3">
           {U.map(([id, u]) => (
             <Card key={id} className="flex items-center justify-between">
               <div>
@@ -69,11 +72,14 @@ export default function Admin() {
             </Card>
           ))}
           {!U.length && <Empty text="No users yet." />}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "Listings" && (
-        <div className="space-y-3">
+        <>
+          <PageBanner title="Equipment Listings" sub="Inspect and remove listings that violate marketplace rules" eyebrow="Administration" />
+          <div className="space-y-3">
           {eq.map((e) => (
             <Card key={e.id} className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -84,11 +90,14 @@ export default function Admin() {
             </Card>
           ))}
           {!eq.length && <Empty text="No listings yet." />}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "Bookings" && (
-        <div className="space-y-3">
+        <>
+          <PageBanner title="All Platform Bookings" sub="Live rent, payment and completion status across the marketplace" eyebrow="Administration" />
+          <div className="space-y-3">
           {bk.map((b) => (
             <Card key={b.id} className="flex items-center justify-between">
               <p>{b.equipName} · {b.farmerName} · {b.from} → {b.to} · <b>Rs {b.total}</b></p>
@@ -96,11 +105,14 @@ export default function Admin() {
             </Card>
           ))}
           {!bk.length && <Empty text="No bookings yet." />}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "Reports" && (
-        <div className="space-y-3">
+        <>
+          <PageBanner title="Listing Reports" sub="Review flagged listings and take moderation action" eyebrow="Administration" />
+          <div className="space-y-3">
           <Title sub="Issues reported by farmers">{openReports.length} open report(s)</Title>
           {reports.map((x) => (
             <Card key={x.id}>
@@ -120,7 +132,8 @@ export default function Admin() {
             </Card>
           ))}
           {!reports.length && <Empty icon="✅" text="No reports. Everything looks good." />}
-        </div>
+          </div>
+        </>
       )}
     </>
   );

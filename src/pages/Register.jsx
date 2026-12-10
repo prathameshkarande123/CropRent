@@ -33,10 +33,29 @@ export default function Register() {
         <input name="email" type="email" placeholder="Email address" required onChange={ch} className={inp} />
         <PasswordInput name="password" placeholder="Password (min 6 characters)" onChange={ch} />
         <input name="village" placeholder="Village / city" required onChange={ch} className={inp} />
-        <select name="role" value={f.role} onChange={ch} className={inp}>
-          <option value="farmer">I am a Farmer</option>
-          <option value="owner">I am an Equipment Owner</option>
-        </select>
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Choose your role</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setF({ ...f, role: "farmer" })}
+              className={`rounded-xl border p-3 text-left transition ${f.role === "farmer" ? "border-[#176b48] bg-[#edf4e6] shadow-[0_8px_20px_-14px_rgba(23,107,72,.8)]" : "border-slate-200 bg-white hover:border-[#bed0ad]"}`}
+            >
+              <span className="text-xl">🌾</span>
+              <span className="mt-1 block text-sm font-bold text-slate-900">Farmer</span>
+              <span className="mt-1 block text-xs text-slate-500">Find and rent nearby machinery</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setF({ ...f, role: "owner" })}
+              className={`rounded-xl border p-3 text-left transition ${f.role === "owner" ? "border-[#176b48] bg-[#edf4e6] shadow-[0_8px_20px_-14px_rgba(23,107,72,.8)]" : "border-slate-200 bg-white hover:border-[#bed0ad]"}`}
+            >
+              <span className="text-xl">🚜</span>
+              <span className="mt-1 block text-sm font-bold text-slate-900">Equipment Owner</span>
+              <span className="mt-1 block text-xs text-slate-500">List idle machines and earn</span>
+            </button>
+          </div>
+        </div>
         <button disabled={busy} className={btn + " w-full py-2.5"}>{busy && <Spinner />} Create account</button>
         <p className="text-center text-sm text-slate-500">
           Already registered?{" "}

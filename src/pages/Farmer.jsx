@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { list, add, upd, notify, users, days, clash, rating, dist, PUNE, localDate, runReminders, printReceipt } from "../db";
-import { Tabs, Badge, Card, Stat, Empty, Title, TYPES, inp, btn, btnBlue, btnRed, btnGray } from "../ui";
+import { Tabs, Badge, Card, Stat, Empty, Title, PageBanner, TYPES, inp, btn, btnBlue, btnRed, btnGray } from "../ui";
 import EqImg from "../components/EqImg";
 import MapView from "../components/MapView";
 
@@ -117,6 +117,7 @@ export default function Farmer({ uid, me }) {
 
       {tab === "Find Equipment" && (
         <>
+          <PageBanner title="Find Farm Equipment" sub="Browse verified machines, harvesters, drones and tools near your farm" eyebrow="Marketplace" action={<span className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-xs font-bold backdrop-blur">Nearest-first district search</span>} />
           <Card className="mb-6">
             <div className="grid gap-3 md:grid-cols-4">
               <input className={inp} placeholder="🔍 Search name or location" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -144,7 +145,7 @@ export default function Farmer({ uid, me }) {
             </div>
           )}
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {eq.map((e) => {
               const booked = bookedList(e.id);
               const now = isNow(booked);
@@ -236,7 +237,9 @@ export default function Farmer({ uid, me }) {
       )}
 
       {tab === "My Bookings" && (
-        <div className="space-y-4">
+        <>
+          <PageBanner title="My Bookings" sub="Track approval, payment, rental progress and completed rentals" eyebrow="Bookings" action={<span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold backdrop-blur">{mine.length} bookings total</span>} />
+          <div className="space-y-4">
           {mine.map((b) => {
             const done = reviews.some((x) => x.bookingId === b.id && x.fromId === uid);
             return (
@@ -290,15 +293,20 @@ export default function Farmer({ uid, me }) {
             );
           })}
           {!mine.length && <Empty text="You have no bookings yet." />}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "Dashboard" && (
-        <div className="grid gap-4 md:grid-cols-3">
-          <Stat label="Total bookings" value={mine.length} icon="📋" tone="blue" />
-          <Stat label="Pending / active" value={mine.filter((b) => ["pending", "accepted", "paid", "reschedule"].includes(b.status)).length} icon="⏳" tone="amber" />
-          <Stat label="Total spent (Rs)" value={mine.filter((b) => ["paid", "completed"].includes(b.status)).reduce((a, b) => a + b.total, 0)} icon="💰" tone="green" />
-        </div>
+        <>
+          <PageBanner title="Farmer Dashboard" sub="Summary of your rental activity, active requests and spending" eyebrow="Dashboard" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat label="Total bookings" value={mine.length} icon="📋" tone="blue" />
+            <Stat label="Pending / active" value={mine.filter((b) => ["pending", "accepted", "paid", "reschedule"].includes(b.status)).length} icon="⏳" tone="amber" />
+            <Stat label="Total spent (Rs)" value={mine.filter((b) => ["paid", "completed"].includes(b.status)).reduce((a, b) => a + b.total, 0)} icon="💰" tone="green" />
+            <Stat label="Current booking status" value={mine[0]?.status || "No booking"} icon="🛡️" tone="purple" />
+          </div>
+        </>
       )}
     </>
   );

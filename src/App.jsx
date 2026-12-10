@@ -23,14 +23,18 @@ function Shell({ me, uid, children }) {
   const notes = list("notifications").filter((n) => n.userId === uid).reverse();
 
   return (
-    <div className="relative min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
+    <div className="relative min-h-screen overflow-x-hidden bg-[#f3f6ea] text-slate-900">
+      <div className="pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden="true">
+        <div className="field-contours absolute inset-0" />
+      </div>
+      <header className="sticky top-0 z-30 border-b border-white/60 bg-[#f7f9f1]/92 shadow-[0_8px_24px_-18px_rgba(31,73,49,.45)] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="text-xl font-bold text-emerald-700">🌾 CropRent</span>
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">{roleName[me.role]}</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#176b48] text-lg shadow-md">🌾</span>
+            <div className="leading-tight"><span className="block text-base font-bold text-[#123c2d]">CropRent</span><span className="hidden text-[10px] font-semibold text-slate-500 sm:block">Rural Machinery Network</span></div>
+            <span className="hidden rounded-full bg-[#e8f1df] px-3 py-1 text-xs font-semibold text-[#176b48] md:inline">{roleName[me.role]}</span>
           </div>
-          <div className="relative flex items-center gap-4">
+          <div className="relative flex items-center gap-2 sm:gap-4">
             <button onClick={() => setOpen(!open)} className="relative rounded-full p-2 transition hover:bg-slate-100" aria-label="Notifications">
               🔔
               {notes.some((n) => !n.read) && (
@@ -75,7 +79,7 @@ function Shell({ me, uid, children }) {
           </div>
         </div>
       </header>
-      <main className="animate-up mx-auto max-w-6xl p-6">{children}</main>
+      <main className="relative z-10 animate-up mx-auto max-w-6xl p-4 sm:p-6">{children}</main>
     </div>
   );
 }

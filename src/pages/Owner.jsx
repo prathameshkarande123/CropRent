@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { list, add, upd, del, notify, rating, days, clash, PUNE, runReminders } from "../db";
-import { Tabs, Badge, Card, Stat, Bar, Empty, Title, TYPES, inp, btn, btnBlue, btnRed, btnGray } from "../ui";
+import { Tabs, Badge, Card, Stat, Bar, Empty, Title, PageBanner, TYPES, inp, btn, btnBlue, btnRed, btnGray } from "../ui";
 import EqImg from "../components/EqImg";
 import MapView from "../components/MapView";
 
@@ -73,8 +73,10 @@ export default function Owner({ uid, me }) {
 
       {tab === "My Equipment" && (
         <>
+          <PageBanner title="My Equipment Fleet" sub="Add machinery, update availability and manage your listed fleet" eyebrow="Equipment" />
           {me.verified && (
-            <Card className="mb-6">
+            <div className="mb-6 grid gap-5 lg:grid-cols-[.95fr_1.05fr]">
+            <Card>
               <Title sub="Fill in the details, click the map to set the location, then publish">{edit ? "Edit equipment" : "Add new equipment"}</Title>
               <form onSubmit={save} className="grid gap-3 md:grid-cols-3">
                 <input name="name" value={f.name} onChange={ch} placeholder="Equipment name" required className={inp} />
@@ -104,10 +106,10 @@ export default function Owner({ uid, me }) {
                 )}
               </form>
             </Card>
-          )}
 
-          <Title>My listings ({eq.length})</Title>
-          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <Title>My listings ({eq.length})</Title>
+              <div className="grid gap-3">
             {eq.map((e) => (
               <Card key={e.id}>
                 <div className="flex items-center gap-4">
@@ -126,13 +128,18 @@ export default function Owner({ uid, me }) {
                 </div>
               </Card>
             ))}
-          </div>
-          {!eq.length && <Empty icon="🚜" text="No equipment listed yet." />}
+              </div>
+              {!eq.length && <Empty icon="🚜" text="No equipment listed yet." />}
+            </div>
+            </div>
+          )}
         </>
       )}
 
       {tab === "Booking Requests" && (
-        <div className="space-y-4">
+        <>
+          <PageBanner title="Booking Requests" sub="Approve farmers, propose new dates and release completed payouts" eyebrow="Requests" />
+          <div className="space-y-4">
           {bk.map((b) => (
             <Card key={b.id}>
               <div className="flex items-start justify-between">
@@ -177,33 +184,37 @@ export default function Owner({ uid, me }) {
             </Card>
           ))}
           {!bk.length && <Empty text="No booking requests yet." />}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "Earnings" && (
         <>
+          <PageBanner title="Owner Earnings" sub="Paid and completed rental revenue across your machinery" eyebrow="Earnings" />
           <div className="mb-6 grid gap-4 md:grid-cols-4">
             <Stat label="Released payout (Rs)" value={released} icon="💰" tone="green" />
             <Stat label="Held in escrow (Rs)" value={held} icon="🔒" tone="purple" />
             <Stat label="Pending requests" value={pending} icon="⏳" tone="amber" />
             <Stat label="Your rating" value={rating(uid)} icon="⭐" tone="blue" />
           </div>
-          <Card className="mb-6">
-            <Title>Earnings by equipment (Rs)</Title>
-            {per.length ? per.map((p) => <Bar key={p.n} label={p.n} v={p.v} max={Math.max(...per.map((x) => x.v), 1)} />) : <p className="text-sm text-slate-500">No data yet.</p>}
-          </Card>
-          <Card>
-            <Title>Rental history</Title>
-            {earn.length ? (
-              earn.map((b) => (
-                <p key={b.id} className="border-b border-slate-100 py-2 text-sm">
-                  {b.equipName} · {b.farmerName} · {b.from} → {b.to} · <b>Rs {b.total}</b>
-                </p>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500">No paid rentals yet.</p>
-            )}
-          </Card>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <Card>
+              <Title>Earnings by equipment (Rs)</Title>
+              {per.length ? per.map((p) => <Bar key={p.n} label={p.n} v={p.v} max={Math.max(...per.map((x) => x.v), 1)} />) : <p className="text-sm text-slate-500">No data yet.</p>}
+            </Card>
+            <Card>
+              <Title>Rental history</Title>
+              {earn.length ? (
+                earn.map((b) => (
+                  <p key={b.id} className="border-b border-slate-100 py-2 text-sm">
+                    {b.equipName} · {b.farmerName} · {b.from} → {b.to} · <b>Rs {b.total}</b>
+                  </p>
+                ))
+              ) : (
+                <p className="text-sm text-slate-500">No paid rentals yet.</p>
+              )}
+            </Card>
+          </div>
         </>
       )}
     </>
