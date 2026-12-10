@@ -21,7 +21,7 @@ export const add = (k, o) =>
 export const upd = (k, id, d) => s(k, list(k).map((x) => (x.id === id ? { ...x, ...d } : x)));
 export const del = (k, id) => s(k, list(k).filter((x) => x.id !== id));
 
-export const notify = (userId, msg) => add("notifications", { userId, msg });
+export const notify = (userId, msg) => add("notifications", { userId, msg, read: false });
 export const days = (f, t) => Math.round((new Date(t) - new Date(f)) / 864e5) + 1;
 
 // today's date (or +offset days) as YYYY-MM-DD in local time
