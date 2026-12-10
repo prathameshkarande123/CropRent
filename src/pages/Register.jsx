@@ -17,7 +17,7 @@ export default function Register() {
     setErr(""); setBusy(true);
     try {
       const c = await createUserWithEmailAndPassword(auth, f.email, f.password);
-      setUser(c.user.uid, { name: f.name, email: f.email, role: f.role, village: f.village });
+      await setUser(c.user.uid, { name: f.name, email: f.email, role: f.role, village: f.village });
       nav("/login");
     } catch (x) {
       setErr(x.code === "auth/email-already-in-use" ? "This email is already registered. Please login." : x.message);

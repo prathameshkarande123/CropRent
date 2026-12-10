@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from "firebase/auth";
+import { signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from "firebase/auth";
 import { useNavigate, Link } from "react-router-dom";
 import { auth } from "../firebase";
-import { getUser, setUser } from "../db";
+import { initializeData } from "../db";
 import { AuthLayout, PasswordInput, Spinner, inp, btn } from "../ui";
 
-const ADMIN = "admin@croprent.com";
+const ADMIN_EMAIL = "admin@croprent.com";
 
 export default function Login() {
   const [mode, setMode] = useState("login");
@@ -21,13 +21,17 @@ export default function Login() {
     setErr(""); setBusy(true);
     try {
       const c = await signInWithEmailAndPassword(auth, email.trim(), pw);
-      let u = getUser(c.user.uid);
-      // admin account: create or repair the profile automatically
-      if (c.user.email.toLowerCase() === ADMIN && (!u || u.role !== "admin")) {
-        setUser(c.user.uid, { name: u?.name || "Admin", email: ADMIN, role: "admin", village: u?.village || "HQ" });
-        u = getUser(c.user.uid);
+      const u = await initializeData(c.user.uid);
+      if (!u) {
+        await signOut(auth);
+        setBusy(false);
+        return setErr("No CropRent profile found. Ask an administrator to restore your profile.");
       }
-      if (!u) { setBusy(false); return setErr("No profile found in this browser. Please register a new account."); }
+      if (c.user.email?.toLowerCase() === ADMIN_EMAIL && u.role !== "admin") {
+        await signOut(auth);
+        setBusy(false);
+        return setErr("This account is not configured as an admin. In Firestore, create admins/{UID} using this account's exact UID from Authentication > Users, then try again.");
+      }
       nav("/" + u.role);
     } catch (x) {
       setErr(

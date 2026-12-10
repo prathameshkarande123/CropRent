@@ -2,7 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-route
 import { useEffect, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
-import { getUser, list, upd } from "./db";
+import { getUser, initializeData, list, subscribe, stopDataSync, upd } from "./db";
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import Farmer from "./pages/Farmer";
@@ -86,7 +86,36 @@ function Shell({ me, uid, children }) {
 
 function Guard({ role, children }) {
   const [st, setSt] = useState({ l: true });
-  useEffect(() => onAuthStateChanged(auth, (u) => setSt({ l: false, u, me: u ? getUser(u.uid) : null })), []);
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    const unsubscribeData = subscribe(() => {
+      setSt((current) => current.u ? { ...current, me: getUser(current.u.uid) } : current);
+    });
+    const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
+      const currentRequest = ++request;
+      if (!u) {
+        stopDataSync();
+        if (active) setSt({ l: false, u: null, me: null });
+        return;
+      }
+      if (active) setSt({ l: true, u });
+      try {
+        const me = await initializeData(u.uid);
+        if (active && currentRequest === request) setSt({ l: false, u, me });
+      } catch (error) {
+        console.error("Unable to load CropRent data", error);
+        if (active && currentRequest === request) setSt({ l: false, u, me: null });
+      }
+    });
+    return () => {
+      active = false;
+      request += 1;
+      unsubscribeAuth();
+      unsubscribeData();
+      stopDataSync();
+    };
+  }, []);
   if (st.l)
     return (
       <div className="flex min-h-screen items-center justify-center">

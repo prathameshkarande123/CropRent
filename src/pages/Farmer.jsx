@@ -98,7 +98,7 @@ export default function Farmer({ uid, me }) {
   const report = (e) => {
     const reason = window.prompt("Why are you reporting this listing?");
     if (!reason) return;
-    add("reports", { equipmentId: e.id, equipName: e.name, ownerId: e.ownerId, reporterName: me.name, reason, status: "open" });
+    add("reports", { equipmentId: e.id, equipName: e.name, ownerId: e.ownerId, reporterId: uid, reporterName: me.name, reason, status: "open" });
     alert("Report sent to the admin. Thank you.");
   };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { list, add, upd, del, notify, rating, days, clash, PUNE, runReminders } from "../db";
 import { Tabs, Badge, Card, Stat, Bar, Empty, Title, PageBanner, TYPES, inp, btn, btnBlue, btnRed, btnGray } from "../ui";
 import EqImg from "../components/EqImg";
@@ -13,6 +13,15 @@ export default function Owner({ uid, me }) {
   const [f, setF] = useState(empty);
   const [edit, setEdit] = useState(null);
   const [rs, setRs] = useState(null); // reschedule form: {id, from, to}
+  const [saving, setSaving] = useState(false);
+  const [locationStatus, setLocationStatus] = useState("");
+  const [locationCandidates, setLocationCandidates] = useState([]);
+  const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [findingLocation, setFindingLocation] = useState(false);
+  const saveLock = useRef(false);
+  const locationVersion = useRef(0);
+  const resolvedLocation = useRef(null);
+  const geocodeInFlight = useRef(null);
 
   useEffect(() => {
     const t = setInterval(() => { runReminders(uid); re(); }, 2000);
@@ -21,18 +30,146 @@ export default function Owner({ uid, me }) {
 
   const ch = (e) => {
     const { name, value, type, checked } = e.target;
-    setF({ ...f, [name]: type === "checkbox" ? checked : value });
+    if (name === "location") {
+      locationVersion.current += 1;
+      resolvedLocation.current = null;
+      geocodeInFlight.current = null;
+      setLocationStatus("");
+      setLocationCandidates([]);
+      setSelectedLocationId("");
+      setF((previous) => ({ ...previous, location: value, lat: null, lng: null }));
+      return;
+    }
+    setF((previous) => ({ ...previous, [name]: type === "checkbox" ? checked : value }));
+  };
+
+  const findLocation = async (value) => {
+    const query = value.trim();
+    if (!query) return null;
+    if (resolvedLocation.current?.query === query) return resolvedLocation.current.coords;
+    if (geocodeInFlight.current?.query === query) return geocodeInFlight.current.promise;
+
+    const version = locationVersion.current;
+    setLocationStatus("Finding location...");
+    setFindingLocation(true);
+    const promise = (async () => {
+      try {
+        const encodedQuery = encodeURIComponent(query);
+        const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&countrycodes=in&q=${encodedQuery}`;
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodedQuery}&limit=5&lang=en&countrycode=IN`;
+        const [nominatimResponse, photonResponse] = await Promise.allSettled([
+          fetch(nominatimUrl, { headers: { "Accept-Language": "en" } }).then((response) => response.ok ? response.json() : []),
+          fetch(photonUrl).then((response) => response.ok ? response.json() : { features: [] }),
+        ]);
+        if (version !== locationVersion.current) return null;
+        const nominatimResults = nominatimResponse.status === "fulfilled" ? nominatimResponse.value : [];
+        const photonResults = photonResponse.status === "fulfilled" ? photonResponse.value.features || [] : [];
+        const candidates = [
+          ...photonResults.map((feature) => {
+            const place = feature.properties;
+            const street = place.housenumber ? `${place.housenumber} ${place.street || ""}`.trim() : place.street;
+            const label = [...new Set([place.name, street, place.locality, place.district, place.city, place.state, place.postcode, place.country].filter(Boolean))].join(", ");
+            return {
+              id: `photon-${place.osm_type}-${place.osm_id}`,
+              label,
+              coords: { lat: Number(feature.geometry.coordinates[1]), lng: Number(feature.geometry.coordinates[0]) },
+            };
+          }),
+          ...nominatimResults.map((result) => ({
+            id: `nominatim-${result.place_id}`,
+            label: result.display_name,
+            coords: { lat: Number(result.lat), lng: Number(result.lon) },
+          })),
+        ].filter((candidate) => Number.isFinite(candidate.coords.lat) && Number.isFinite(candidate.coords.lng));
+        const words = [...new Set(query.toLowerCase().match(/[a-z0-9]+/g) || [])];
+        candidates.sort((a, b) => {
+          const aText = a.label.toLowerCase();
+          const bText = b.label.toLowerCase();
+          const aScore = words.reduce((score, word) => score + (aText.includes(word) ? 1 : 0), 0);
+          const bScore = words.reduce((score, word) => score + (bText.includes(word) ? 1 : 0), 0);
+          return bScore - aScore;
+        });
+        const uniqueCandidates = candidates.filter((candidate, index) =>
+          candidates.findIndex((other) => other.label === candidate.label && other.coords.lat === candidate.coords.lat && other.coords.lng === candidate.coords.lng) === index
+        );
+        if (!uniqueCandidates.length) {
+          setLocationCandidates([]);
+          setLocationStatus("Location not found. Add your city and state, or select the point on the map.");
+          return null;
+        }
+        const [bestMatch] = uniqueCandidates;
+        const coords = bestMatch.coords;
+        const matchedWords = words.filter((word) => bestMatch.label.toLowerCase().includes(word));
+        resolvedLocation.current = { query, coords };
+        setLocationCandidates(uniqueCandidates);
+        setSelectedLocationId(bestMatch.id);
+        setF((previous) => previous.location.trim() === query ? { ...previous, ...coords } : previous);
+        const matchStatus = matchedWords.length === words.length ? "Address terms matched" : `Partial address match (${matchedWords.length}/${words.length} terms)`;
+        setLocationStatus(`${matchStatus}: ${bestMatch.label}. Choose another result or move the pin if needed.`);
+        return coords;
+      } catch {
+        if (version === locationVersion.current) setLocationStatus("Could not find the location. Add city and state, or select the point on the map.");
+        return null;
+      } finally {
+        if (version === locationVersion.current) setFindingLocation(false);
+      }
+    })();
+    geocodeInFlight.current = { query, promise };
+    try {
+      return await promise;
+    } finally {
+      if (geocodeInFlight.current?.promise === promise) geocodeInFlight.current = null;
+    }
+  };
+
+  const pickLocation = (lat, lng) => {
+    locationVersion.current += 1;
+    geocodeInFlight.current = null;
+    resolvedLocation.current = { query: f.location.trim(), coords: { lat, lng } };
+    setLocationCandidates([]);
+    setSelectedLocationId("");
+    setF((previous) => ({ ...previous, lat, lng }));
+    setLocationStatus("Map pin selected.");
+  };
+
+  const chooseLocation = (candidateId) => {
+    const candidate = locationCandidates.find((item) => item.id === candidateId);
+    if (!candidate) return;
+    locationVersion.current += 1;
+    geocodeInFlight.current = null;
+    resolvedLocation.current = { query: f.location.trim(), coords: candidate.coords };
+    setSelectedLocationId(candidate.id);
+    setF((previous) => ({ ...previous, ...candidate.coords }));
+    setLocationStatus(`Pinned match: ${candidate.label}`);
   };
 
   const eq = list("equipment").filter((e) => e.ownerId === uid);
   const bk = list("bookings").filter((b) => b.ownerId === uid).reverse();
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault();
-    if (f.lat == null) return alert("Please click on the map to set the equipment location.");
-    const d = { name: f.name, type: f.type, price: +f.price, location: f.location, photo: f.photo.trim(), lat: f.lat, lng: f.lng, available: f.available };
-    edit ? upd("equipment", edit, d) : add("equipment", { ...d, ownerId: uid });
-    setF(empty); setEdit(null); re();
+    if (saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    try {
+      let coords = f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null;
+      if (!coords) coords = await findLocation(f.location);
+      if (!coords) return;
+      const d = { name: f.name, type: f.type, price: +f.price, location: f.location, photo: f.photo.trim(), ...coords, available: f.available };
+      if (edit) await upd("equipment", edit, d);
+      else await add("equipment", { ...d, ownerId: uid });
+      setF(empty);
+      setEdit(null);
+      resolvedLocation.current = null;
+      setLocationStatus("");
+      re();
+    } catch (error) {
+      console.error("Unable to save equipment", error);
+      setLocationStatus("Could not save this listing. Check your connection and Firestore permissions, then try again.");
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   };
 
   const setSt = (b, status) => {
@@ -77,30 +214,41 @@ export default function Owner({ uid, me }) {
           {me.verified && (
             <div className="mb-6 grid gap-5 lg:grid-cols-[.95fr_1.05fr]">
             <Card>
-              <Title sub="Fill in the details, click the map to set the location, then publish">{edit ? "Edit equipment" : "Add new equipment"}</Title>
+              <Title sub="Search the full address, then choose a match or drag the pin/click the map to adjust it">{edit ? "Edit equipment" : "Add new equipment"}</Title>
               <form onSubmit={save} className="grid gap-3 md:grid-cols-3">
                 <input name="name" value={f.name} onChange={ch} placeholder="Equipment name" required className={inp} />
                 <select name="type" value={f.type} onChange={ch} className={inp}>
                   {TYPES.map((t) => <option key={t}>{t}</option>)}
                 </select>
                 <input name="price" type="number" value={f.price} onChange={ch} placeholder="Price per day (Rs)" required className={inp} />
-                <input name="location" value={f.location} onChange={ch} placeholder="Village / location name" required className={inp} />
+                <div className="flex gap-2 md:col-span-2">
+                  <input name="location" value={f.location} onChange={ch} onBlur={() => findLocation(f.location)} placeholder="Shivanjali Lane No. 2, Pune, Maharashtra" required className={inp + " min-w-0 flex-1"} />
+                  <button type="button" disabled={!f.location.trim() || findingLocation} onClick={() => findLocation(f.location)} className={btnGray + " shrink-0 disabled:cursor-wait disabled:opacity-60"}>
+                    {findingLocation ? "Searching..." : "Find on map"}
+                  </button>
+                </div>
                 <input name="photo" value={f.photo} onChange={ch} placeholder="Photo URL (optional)" className={inp + " md:col-span-1"} />
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" name="available" checked={f.available} onChange={ch} /> Available for rent
                 </label>
                 <div className="md:col-span-3">
-                  <p className="mb-2 text-sm text-slate-600">
-                    📍 {f.lat != null ? `Location set: ${f.lat.toFixed(4)}, ${f.lng.toFixed(4)}` : "Click on the map to set the equipment location"}
+                  <p className="mb-2 break-words text-sm text-slate-600" aria-live="polite">
+                    📍 {locationStatus || (f.lat != null ? `Location set: ${f.lat.toFixed(4)}, ${f.lng.toFixed(4)}` : "Enter a location to pin it automatically, or click the map")}
                   </p>
+                  {locationCandidates.length > 1 && (
+                    <select className={inp + " mb-2"} aria-label="Choose a matching address" value={selectedLocationId} onChange={(event) => chooseLocation(event.target.value)}>
+                      {locationCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
+                    </select>
+                  )}
                   <MapView
                     center={center}
                     height={260}
-                    onPick={(lat, lng) => setF((p) => ({ ...p, lat, lng }))}
-                    markers={f.lat != null ? [{ id: "p", lat: f.lat, lng: f.lng, color: "#059669", label: "Equipment location" }] : []}
+                    zoom={f.lat != null ? 16 : 14}
+                    onPick={pickLocation}
+                    markers={f.lat != null ? [{ id: "p", lat: f.lat, lng: f.lng, pin: true, label: locationStatus || "Equipment location" }] : []}
                   />
                 </div>
-                <button className={btn + " md:col-span-3"}>{edit ? "Update equipment" : "Add equipment"}</button>
+                <button disabled={saving} className={btn + " md:col-span-3 disabled:cursor-wait disabled:opacity-60"}>{saving ? "Saving..." : edit ? "Update equipment" : "Add equipment"}</button>
                 {edit && (
                   <button type="button" onClick={() => { setEdit(null); setF(empty); }} className={btnGray + " md:col-span-3"}>Cancel editing</button>
                 )}

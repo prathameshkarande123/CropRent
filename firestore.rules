@@ -1,8 +1,96 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function roleIs(role) {
+      return signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    match /admins/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role in ['farmer', 'owner']
+        && request.resource.data.verified == (request.resource.data.role == 'farmer');
+      allow update: if isAdmin() || (signedIn()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'verified', 'email']));
+      allow delete: if isAdmin();
+    }
+
+    match /equipment/{equipmentId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && roleIs('owner')
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.verified == true
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAdmin() || (signedIn()
+        && roleIs('owner')
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId);
+      allow delete: if isAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid && roleIs('owner'));
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && roleIs('farmer')
+        && request.resource.data.farmerId == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin()
+        || (signedIn() && roleIs('farmer')
+          && resource.data.farmerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'proposal', 'from', 'to', 'days', 'total', 'deposit', 'paidAt', 'remF'])
+          && request.resource.data.status in ['pending', 'accepted', 'paid', 'cancelled'] )
+        || (signedIn() && roleIs('owner')
+          && resource.data.ownerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'proposal', 'remO'])
+          && request.resource.data.status in ['pending', 'accepted', 'rejected', 'reschedule', 'paid', 'completed']);
+      allow delete: if isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && roleIs('farmer')
+        && request.resource.data.fromId == request.auth.uid
+        && request.resource.data.stars >= 1
+        && request.resource.data.stars <= 5;
+      allow update, delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && roleIs('farmer')
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.fromId == request.auth.uid
+        && request.resource.data.read == false;
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
     }
   }
 }

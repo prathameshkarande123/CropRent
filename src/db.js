@@ -1,27 +1,147 @@
-const g = (k, d) => JSON.parse(localStorage.getItem(k) || d);
-const s = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  where,
+} from "firebase/firestore";
+import { auth, firestore } from "./firebase";
 
-export const users = () => g("users", "{}");
-export const getUser = (id) => users()[id] || null;
-export const setUser = (id, d) => {
-  const u = users();
-  const role = d.email === "admin@croprent.com" ? "admin" : d.role;
-  u[id] = { ...d, role, verified: role !== "owner" };
-  s("users", u);
+const collectionNames = ["equipment", "bookings", "reviews", "reports"];
+const cache = Object.fromEntries(collectionNames.map((name) => [name, []]));
+cache.notifications = [];
+const userCache = {};
+const subscribers = new Set();
+let stopListeners = [];
+let currentUid = null;
+let currentIsAdmin = false;
+
+const cacheProfile = (id, data) => {
+  const role = id !== currentUid ? data.role : currentIsAdmin ? "admin" : data.role === "admin" ? "farmer" : data.role;
+  userCache[id] = { id, ...data, role };
 };
-export const patchUser = (id, d) => {
-  const u = users();
-  u[id] = { ...u[id], ...d };
-  s("users", u);
+
+const emit = () => subscribers.forEach((subscriber) => subscriber());
+
+export const subscribe = (subscriber) => {
+  subscribers.add(subscriber);
+  return () => subscribers.delete(subscriber);
 };
 
-export const list = (k) => g(k, "[]");
-export const add = (k, o) =>
-  s(k, [...list(k), { ...o, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), created: Date.now() }]);
-export const upd = (k, id, d) => s(k, list(k).map((x) => (x.id === id ? { ...x, ...d } : x)));
-export const del = (k, id) => s(k, list(k).filter((x) => x.id !== id));
+export const stopDataSync = () => {
+  stopListeners.forEach((stop) => stop());
+  stopListeners = [];
+};
 
-export const notify = (userId, msg) => add("notifications", { userId, msg, read: false });
+export const initializeData = async (uid) => {
+  stopDataSync();
+  currentUid = uid;
+  currentIsAdmin = false;
+  const profileRef = doc(firestore, "users", uid);
+  let profileSnapshot = await getDoc(profileRef);
+  if (!profileSnapshot.exists()) {
+    const legacyProfile = (() => {
+      try {
+        return JSON.parse(localStorage.getItem("users") || "{}")[uid] || null;
+      } catch {
+        return null;
+      }
+    })();
+    if (!legacyProfile) return null;
+    await setUser(uid, legacyProfile);
+    profileSnapshot = await getDoc(profileRef);
+  }
+
+  const adminRef = doc(firestore, "admins", uid);
+  currentIsAdmin = (await getDoc(adminRef)).exists();
+  cacheProfile(uid, profileSnapshot.data());
+  const refs = collectionNames.map((name) => getDocs(collection(firestore, name)));
+  refs.push(getDocs(query(collection(firestore, "notifications"), where("userId", "==", uid))));
+  const snapshots = await Promise.all(refs);
+  collectionNames.forEach((name, index) => {
+    cache[name] = snapshots[index].docs.map((item) => ({ id: item.id, ...item.data() }));
+  });
+  cache.notifications = snapshots.at(-1).docs.map((item) => ({ id: item.id, ...item.data() }));
+  emit();
+
+  stopListeners = collectionNames.map((name) =>
+    onSnapshot(collection(firestore, name), (snapshot) => {
+      cache[name] = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      emit();
+    })
+  );
+  stopListeners.push(
+    onSnapshot(query(collection(firestore, "users")), (snapshot) => {
+      Object.keys(userCache).forEach((id) => delete userCache[id]);
+      snapshot.docs.forEach((item) => {
+        cacheProfile(item.id, item.data());
+      });
+      emit();
+    }),
+    onSnapshot(doc(firestore, "users", uid), (snapshot) => {
+      if (snapshot.exists()) cacheProfile(uid, snapshot.data());
+      else delete userCache[uid];
+      emit();
+    }),
+    onSnapshot(adminRef, (snapshot) => {
+      currentIsAdmin = snapshot.exists();
+      const profile = userCache[uid];
+      if (profile) cacheProfile(uid, { ...profile, role: snapshot.exists() ? "admin" : profileSnapshot.data().role });
+      emit();
+    }),
+    onSnapshot(query(collection(firestore, "notifications"), where("userId", "==", uid)), (snapshot) => {
+      cache.notifications = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      emit();
+    })
+  );
+  return userCache[uid] || null;
+};
+
+export const users = () => userCache;
+export const getUser = (id) => userCache[id] || null;
+export const getRole = (id) => getUser(id)?.role || null;
+export const setUser = async (id, data) => {
+  const role = data.role === "owner" ? "owner" : "farmer";
+  const profile = { ...data, role, verified: role === "farmer" };
+  await setDoc(doc(firestore, "users", id), profile);
+  userCache[id] = { id, ...profile };
+  emit();
+  return userCache[id];
+};
+export const patchUser = async (id, data) => {
+  await updateDoc(doc(firestore, "users", id), data);
+  userCache[id] = { ...userCache[id], ...data };
+  emit();
+};
+
+export const list = (name) => cache[name] || [];
+export const add = async (name, value) => {
+  const ref = doc(collection(firestore, name));
+  const item = { ...value, id: ref.id, created: Date.now() };
+  await setDoc(ref, item);
+  cache[name] = [...list(name).filter((existing) => existing.id !== ref.id), item];
+  emit();
+  return item.id;
+};
+export const upd = async (name, id, data) => {
+  await updateDoc(doc(firestore, name, id), data);
+  cache[name] = list(name).map((item) => (item.id === id ? { ...item, ...data } : item));
+  emit();
+};
+export const del = async (name, id) => {
+  await deleteDoc(doc(firestore, name, id));
+  cache[name] = list(name).filter((item) => item.id !== id);
+  emit();
+};
+
+export const notify = (userId, msg) =>
+  add("notifications", { userId, msg, fromId: auth.currentUser?.uid, read: false });
 export const days = (f, t) => Math.round((new Date(t) - new Date(f)) / 864e5) + 1;
 
 // today's date (or +offset days) as YYYY-MM-DD in local time
@@ -50,19 +170,25 @@ export const dist = (a, b) => {
 };
 
 // Day-before reminders for farmer and owner
-export const runReminders = (uid) => {
+export const runReminders = async (uid) => {
   const tm = localDate(1);
-  list("bookings").forEach((b) => {
-    if (!["accepted", "paid"].includes(b.status) || b.from !== tm) return;
-    if (b.farmerId === uid && !b.remF) {
-      notify(uid, `Reminder: your rental of ${b.equipName} starts tomorrow (${b.from})`);
-      upd("bookings", b.id, { remF: true });
-    }
-    if (b.ownerId === uid && !b.remO) {
-      notify(uid, `Reminder: ${b.equipName} is rented by ${b.farmerName} from tomorrow (${b.from})`);
-      upd("bookings", b.id, { remO: true });
-    }
+  const reminders = list("bookings").flatMap((booking) => {
+    if (!["accepted", "paid"].includes(booking.status) || booking.from !== tm) return [];
+    if (booking.farmerId === uid && !booking.remF) return [{ booking, field: "remF", msg: `Reminder: your rental of ${booking.equipName} starts tomorrow (${booking.from})` }];
+    if (booking.ownerId === uid && !booking.remO) return [{ booking, field: "remO", msg: `Reminder: ${booking.equipName} is rented by ${booking.farmerName} from tomorrow (${booking.from})` }];
+    return [];
   });
+  await Promise.all(reminders.map(async ({ booking, field, msg }) => {
+    const sent = await runTransaction(firestore, async (transaction) => {
+      const ref = doc(firestore, "bookings", booking.id);
+      const snapshot = await transaction.get(ref);
+      const current = snapshot.data();
+      if (!current || current[field] || current.from !== tm || !["accepted", "paid"].includes(current.status)) return false;
+      transaction.update(ref, { [field]: true });
+      return true;
+    });
+    if (sent) await notify(uid, msg);
+  }));
 };
 
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
